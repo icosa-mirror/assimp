@@ -1571,6 +1571,16 @@ void FBXExporter::WriteObjects () {
             m->Get(AI_MATKEY_EMISSIVE_INTENSITY, intensity);
             p.AddP70numberA("EmissiveFactor", intensity);
         }
+        // Match the importer's $raw. namespace for custom material strings.
+        for (unsigned pi = 0; pi < m->mNumProperties; ++pi) {
+            const aiMaterialProperty *property = m->mProperties[pi];
+            const std::string key = property->mKey.C_Str();
+            if (key.compare(0, 5, "$raw.") != 0 || key.size() == 5 || property->mSemantic || property->mIndex) continue;
+            if (property->mType == aiPTI_String) {
+                aiString value;
+                if (m->Get(key.c_str(), 0, 0, value) == aiReturn_SUCCESS) p.AddP70(key.substr(5), "KString", "", "U", value.C_Str());
+            }
+        }
         // first we can export the "standard" properties
         if (m->Get(AI_MATKEY_COLOR_AMBIENT, c) == aiReturn_SUCCESS) {
             p.AddP70colorA("AmbientColor", c.r, c.g, c.b);

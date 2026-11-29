@@ -126,6 +126,19 @@ TEST_P(FBXExporterRegression, PreservesTangentBasis) {
     }
 }
 
+TEST_P(FBXExporterRegression, PreservesRawMaterialStrings) {
+    auto scene = triangleScene();
+    aiString value("AdditiveBlend");
+    scene->mMaterials[0]->AddProperty(&value, "$raw.BlendMode", 0, 0);
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMaterials);
+    aiString actual;
+    ASSERT_EQ(aiReturn_SUCCESS, loaded->mMaterials[0]->Get("$raw.BlendMode", 0, 0, actual));
+    EXPECT_STREQ(value.C_Str(), actual.C_Str());
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif
