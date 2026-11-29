@@ -1291,7 +1291,7 @@ unsigned int FBXConverter::ConvertMeshSingleMaterial(const MeshGeometry &mesh, c
                         }
                     }
                 }
-                animMesh->mWeight = shapeGeometries.size() > 1 ? blendShapeChannel->DeformPercent() / 100.0f : 1.0f;
+                animMesh->mWeight = blendShapeChannel->DeformPercent() / 100.0f;
                 animMeshes.push_back(animMesh);
             }
         }
@@ -1544,7 +1544,7 @@ unsigned int FBXConverter::ConvertMeshMultiMaterial(const MeshGeometry &mesh, co
                         }
                     }
                 }
-                animMesh->mWeight = shapeGeometries.size() > 1 ? blendShapeChannel->DeformPercent() / 100.0f : 1.0f;
+                animMesh->mWeight = blendShapeChannel->DeformPercent() / 100.0f;
                 animMeshes.push_back(animMesh);
             }
         }

@@ -315,6 +315,24 @@ TEST_P(FBXExporterRegression, RejectsInvalidMorphTargetIndex) {
     EXPECT_EQ(nullptr, exporter.ExportToBlob(scene.get(), GetParam()));
 }
 
+TEST_P(FBXExporterRegression, PreservesDefaultMorphWeights) {
+    auto scene = morphAnimationScene("TriangleGeometry");
+    for (unsigned i = 0; i < scene->mNumAnimations; ++i)
+        delete scene->mAnimations[i];
+    delete[] scene->mAnimations;
+    scene->mAnimations = nullptr;
+    scene->mNumAnimations = 0;
+    scene->mMeshes[0]->mAnimMeshes[0]->mWeight = 0.35f;
+    scene->mMeshes[0]->mAnimMeshes[1]->mWeight = -0.4f;
+    Assimp::Importer importer;
+    const auto *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMeshes);
+    ASSERT_EQ(2u, loaded->mMeshes[0]->mNumAnimMeshes);
+    EXPECT_NEAR(0.35f, loaded->mMeshes[0]->mAnimMeshes[0]->mWeight, 1e-6f);
+    EXPECT_NEAR(-0.4f, loaded->mMeshes[0]->mAnimMeshes[1]->mWeight, 1e-6f);
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif

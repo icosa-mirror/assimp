@@ -2081,9 +2081,9 @@ void FBXExporter::WriteObjects () {
             blendchannel_uid, blendshape_name + FBX::SEPARATOR + "SubDeformer", "BlendShapeChannel"
         );
         sdnode.AddChild("Version", int32_t(100));
-        sdnode.AddChild("DeformPercent", float(0.0));
+        sdnode.AddChild("DeformPercent", pAnimMesh->mWeight * 100.0f);
         FBX::Node p("Properties70");
-        p.AddP70numberA("DeformPercent", 0.0);
+        p.AddP70numberA("DeformPercent", pAnimMesh->mWeight * 100.0);
         sdnode.AddChild(p);
         // TODO: Normally just one weight per channel, adding stub for later development
         std::vector<double>fFullWeights;
@@ -2733,10 +2733,11 @@ void FBXExporter::WriteObjects () {
             for (unsigned mi : get_morph_meshes(mScene, channel)) {
                 for (unsigned target = 0; target < morphChannelUids[mi].size(); ++target) {
                     const int64_t uid = generate_uid();
+                    const double defaultWeight = mScene->mMeshes[mi]->mAnimMeshes[target]->mWeight * 100.0;
                     FBX::Node curveNode("AnimationCurveNode");
                     curveNode.AddProperties(uid, "DeformPercent" + FBX::SEPARATOR + "AnimCurveNode", "");
                     FBX::Node properties("Properties70");
-                    properties.AddP70numberA("d|DeformPercent", 0.0);
+                    properties.AddP70numberA("d|DeformPercent", defaultWeight);
                     curveNode.AddChild(properties);
                     curveNode.Dump(outstream, binary, 1);
                     connections.emplace_back("C", "OO", uid, animation_layer_uids[ai]);
@@ -2751,7 +2752,7 @@ void FBXExporter::WriteObjects () {
                         times.push_back(to_ktime(key.mTime, animation));
                         values.push_back(static_cast<float>(weight * 100.0));
                     }
-                    WriteAnimationCurve(outstream, 0.0, times, values, uid, "d|DeformPercent");
+                    WriteAnimationCurve(outstream, defaultWeight, times, values, uid, "d|DeformPercent");
                 }
             }
         }
