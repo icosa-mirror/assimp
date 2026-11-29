@@ -166,6 +166,25 @@ TEST_P(FBXExporterRegression, PreservesSharedStaticGeometry) {
     EXPECT_FLOAT_EQ(5, b->mTransformation.a4);
 }
 
+TEST_P(FBXExporterRegression, KeepsUvChannelIndicesIndependent) {
+    auto scene = triangleScene();
+    auto *mesh = scene->mMeshes[0];
+    mesh->mTextureCoords[0] = new aiVector3D[3]{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+    mesh->mTextureCoords[1] = new aiVector3D[3]{ { 0, 1, 0 }, { 1, 1, 0 }, { 0, 2, 0 } };
+    mesh->mNumUVComponents[0] = mesh->mNumUVComponents[1] = 2;
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMeshes);
+    ASSERT_EQ(3u, loaded->mMeshes[0]->mNumVertices);
+    for (unsigned channel = 0; channel < 2; ++channel) {
+        ASSERT_TRUE(loaded->mMeshes[0]->HasTextureCoords(channel));
+        for (unsigned vertex = 0; vertex < 3; ++vertex) {
+            EXPECT_EQ(mesh->mTextureCoords[channel][vertex], loaded->mMeshes[0]->mTextureCoords[channel][vertex]);
+        }
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif

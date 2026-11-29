@@ -1346,16 +1346,16 @@ void FBXExporter::WriteObjects () {
           const auto num_uv = static_cast<size_t>(m->GetNumUVChannels());
           uv_indices.resize(std::max(num_uv, uv_indices.size()));
           uv_data.resize(std::max(num_uv, uv_data.size()));
-          std::map<aiVector3D, int32_t> index_by_uv;
 
           // uvs, if any
           for (size_t uvi = 0; uvi < m->GetNumUVChannels(); uvi++) {
-            const auto nc = m->mNumUVComponents[uvi];
-            if (nc == 0) {
-                // a UV channel without components carries no data; skipping it
-                // also avoids the division by zero below
-                ASSIMP_LOG_WARN("UV channel ", uvi, " in mesh ", mi, " has 0 components. Skipping.");
-                continue;
+              std::map<aiVector3D, int32_t> index_by_uv;
+              const auto nc = m->mNumUVComponents[uvi];
+              if (nc == 0) {
+                  // a UV channel without components carries no data; skipping it
+                  // also avoids the division by zero below
+                  ASSIMP_LOG_WARN("UV channel ", uvi, " in mesh ", mi, " has 0 components. Skipping.");
+                  continue;
             }
             if (nc > 2) {
                 // FBX only supports 2-channel UV maps...
