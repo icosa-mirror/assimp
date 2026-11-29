@@ -2591,9 +2591,8 @@ void FBXExporter::WriteObjects () {
 
             // scale
             WriteAnimationCurveNode(outstream,
-                ids[2], "S", S, "Lcl Scale",
-                layer_uid, node_uids[node]
-            );
+                    ids[2], "S", S, "Lcl Scaling",
+                    layer_uid, node_uids[node]);
 
             // store the uids for later use
             nodeanim_uids.push_back(ids);

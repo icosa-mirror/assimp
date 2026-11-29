@@ -185,6 +185,37 @@ TEST_P(FBXExporterRegression, KeepsUvChannelIndicesIndependent) {
     }
 }
 
+TEST_P(FBXExporterRegression, PreservesAnimatedScale) {
+    auto scene = triangleScene();
+    scene->mNumAnimations = 1;
+    scene->mAnimations = new aiAnimation *[1]{ new aiAnimation() };
+    auto *animation = scene->mAnimations[0];
+    animation->mName = aiString("Scale");
+    animation->mTicksPerSecond = 24;
+    animation->mDuration = 24;
+    animation->mNumChannels = 1;
+    animation->mChannels = new aiNodeAnim *[1]{ new aiNodeAnim() };
+    auto *channel = animation->mChannels[0];
+    channel->mNodeName = aiString("Triangle");
+    channel->mNumPositionKeys = 1;
+    channel->mPositionKeys = new aiVectorKey[1]{ { 0, aiVector3D() } };
+    channel->mNumRotationKeys = 1;
+    channel->mRotationKeys = new aiQuatKey[1]{ { 0, aiQuaternion() } };
+    channel->mNumScalingKeys = 2;
+    channel->mScalingKeys = new aiVectorKey[2]{ { 0, { 1, 1, 1 } }, { 24, { 2, 3, 1 } } };
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumAnimations);
+    const auto *actual = loaded->mAnimations[0];
+    ASSERT_EQ(1u, actual->mNumChannels);
+    const auto *scaling = actual->mChannels[0];
+    ASSERT_EQ(2u, scaling->mNumScalingKeys);
+    EXPECT_EQ(aiVector3D(1, 1, 1), scaling->mScalingKeys[0].mValue);
+    EXPECT_EQ(aiVector3D(2, 3, 1), scaling->mScalingKeys[1].mValue);
+    EXPECT_NEAR(1, actual->mDuration / actual->mTicksPerSecond, 1e-6);
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif
