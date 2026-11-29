@@ -333,6 +333,85 @@ TEST_P(FBXExporterRegression, PreservesDefaultMorphWeights) {
     EXPECT_NEAR(-0.4f, loaded->mMeshes[0]->mAnimMeshes[1]->mWeight, 1e-6f);
 }
 
+TEST(FBXMorphImport, InterpolatesTargetsWithDifferentKeyTimes) {
+    const char *source = R"FBX(
+FBXHeaderExtension: { FBXVersion: 7400 }
+Objects: {
+ Geometry: 1, "Geometry::TriangleGeometry", "Mesh" {
+  Vertices: *9 { a: 0,0,0,1,0,0,0,1,0 }
+  PolygonVertexIndex: *3 { a: 0,1,-3 }
+ }
+ Geometry: 2, "Geometry::Lift", "Shape" {
+  Indexes: *1 { a: 2 }
+  Vertices: *3 { a: 0,0,1 }
+ }
+ Geometry: 3, "Geometry::Side", "Shape" {
+  Indexes: *1 { a: 2 }
+  Vertices: *3 { a: 0.25,0,0 }
+ }
+ Model: 10, "Model::Triangle", "Mesh" {}
+ Deformer: 20, "Deformer::Shapes", "BlendShape" {}
+ Deformer: 21, "SubDeformer::Lift", "BlendShapeChannel" {
+  FullWeights: *1 { a: 100 }
+ }
+ Deformer: 22, "SubDeformer::Side", "BlendShapeChannel" {
+  FullWeights: *1 { a: 100 }
+ }
+ AnimationStack: 30, "AnimStack::Morph", "" {
+  Properties70: {
+   P: "LocalStart", "KTime", "Time", "", 0
+   P: "LocalStop", "KTime", "Time", "", 92372316000
+  }
+ }
+ AnimationLayer: 31, "AnimLayer::Base", "" {}
+ AnimationCurveNode: 40, "AnimCurveNode::Lift", "" {}
+ AnimationCurveNode: 41, "AnimCurveNode::Side", "" {}
+ AnimationCurve: 50, "AnimCurve::Lift", "" {
+  KeyTime: *2 { a: 0,92372316000 }
+  KeyValueFloat: *2 { a: 0,100 }
+ }
+ AnimationCurve: 51, "AnimCurve::Side", "" {
+  KeyTime: *3 { a: 0,46186158000,92372316000 }
+  KeyValueFloat: *3 { a: 0,100,0 }
+ }
+}
+Connections: {
+ C: "OO",10,0
+ C: "OO",1,10
+ C: "OO",20,1
+ C: "OO",21,20
+ C: "OO",22,20
+ C: "OO",2,21
+ C: "OO",3,22
+ C: "OO",31,30
+ C: "OO",40,31
+ C: "OO",41,31
+ C: "OP",40,21,"DeformPercent"
+ C: "OP",41,22,"DeformPercent"
+ C: "OP",50,40,"d|DeformPercent"
+ C: "OP",51,41,"d|DeformPercent"
+}
+)FBX";
+    Assimp::Importer importer;
+    const auto *scene = importer.ReadFileFromMemory(source, strlen(source), aiProcess_ValidateDataStructure, "fbx");
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    ASSERT_EQ(1u, scene->mNumAnimations);
+    const auto *clip = scene->mAnimations[0];
+    ASSERT_EQ(1u, clip->mNumMorphMeshChannels);
+    const auto *channel = clip->mMorphMeshChannels[0];
+    ASSERT_EQ(3u, channel->mNumKeys);
+    const auto &middle = channel->mKeys[1];
+    ASSERT_EQ(2u, middle.mNumValuesAndWeights);
+    double weights[2]{};
+    for (unsigned i = 0; i < middle.mNumValuesAndWeights; ++i) {
+        ASSERT_LT(middle.mValues[i], 2u);
+        weights[middle.mValues[i]] = middle.mWeights[i];
+    }
+    EXPECT_NEAR(1, middle.mTime / clip->mTicksPerSecond, 1e-6);
+    EXPECT_NEAR(0.5, weights[0], 1e-6);
+    EXPECT_NEAR(1, weights[1], 1e-6);
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif

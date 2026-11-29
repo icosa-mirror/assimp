@@ -2771,17 +2771,39 @@ void FBXConverter::ConvertAnimationStack(const AnimationStack &st) {
                 meshMorphAnim->mName.Set(morphAnimIt.first);
                 meshMorphAnim->mNumKeys = numKeys;
                 meshMorphAnim->mKeys = new aiMeshMorphKey[numKeys];
+                // Targets may have different key times. Each output key must
+                // describe every animated target, not just targets keyed at that
+                // instant, or another target's weight is reset to zero.
+                std::map<unsigned, std::vector<std::pair<int64_t, double>>> tracks;
+                for (const auto &key : *animData) {
+                    const auto *data = key.second;
+                    for (size_t k = 0; k < data->values.size(); ++k)
+                        tracks[data->values[k]].emplace_back(key.first, data->weights[k]);
+                }
                 unsigned int j = 0;
                 for (auto &animIt : *animData) {
-                    morphKeyData *keyData = animIt.second;
-                    unsigned int numValuesAndWeights = static_cast<unsigned int>(keyData->values.size());
+                    unsigned int numValuesAndWeights = static_cast<unsigned int>(tracks.size());
                     meshMorphAnim->mKeys[j].mNumValuesAndWeights = numValuesAndWeights;
                     meshMorphAnim->mKeys[j].mValues = new unsigned int[numValuesAndWeights];
                     meshMorphAnim->mKeys[j].mWeights = new double[numValuesAndWeights];
                     meshMorphAnim->mKeys[j].mTime = CONVERT_FBX_TIME(animIt.first) * anim_fps;
-                    for (unsigned int k = 0; k < numValuesAndWeights; k++) {
-                        meshMorphAnim->mKeys[j].mValues[k] = keyData->values.at(k);
-                        meshMorphAnim->mKeys[j].mWeights[k] = keyData->weights.at(k);
+                    unsigned int k = 0;
+                    for (const auto &track : tracks) {
+                        const auto &samples = track.second;
+                        auto next = std::lower_bound(samples.begin(), samples.end(), animIt.first,
+                                [](const std::pair<int64_t, double> &sample, int64_t time) { return sample.first < time; });
+                        double weight;
+                        if (next == samples.begin())
+                            weight = next->second;
+                        else if (next == samples.end())
+                            weight = samples.back().second;
+                        else {
+                            const auto &previous = *(next - 1);
+                            const double alpha = (double(animIt.first) - double(previous.first)) / (double(next->first) - double(previous.first));
+                            weight = previous.second + (next->second - previous.second) * alpha;
+                        }
+                        meshMorphAnim->mKeys[j].mValues[k] = track.first;
+                        meshMorphAnim->mKeys[j].mWeights[k++] = weight;
                     }
                     j++;
                 }
