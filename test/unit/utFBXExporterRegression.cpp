@@ -216,6 +216,105 @@ TEST_P(FBXExporterRegression, PreservesAnimatedScale) {
     EXPECT_NEAR(1, actual->mDuration / actual->mTicksPerSecond, 1e-6);
 }
 
+std::unique_ptr<aiScene> morphAnimationScene(const char *binding) {
+    auto scene = triangleScene();
+    auto *mesh = scene->mMeshes[0];
+    mesh->mName = aiString("TriangleGeometry");
+    mesh->mNumAnimMeshes = 2;
+    mesh->mAnimMeshes = new aiAnimMesh *[2]{ new aiAnimMesh(), new aiAnimMesh() };
+    for (unsigned i = 0; i < 2; ++i) {
+        auto *shape = mesh->mAnimMeshes[i];
+        shape->mName = aiString(i == 0 ? "Lift" : "Side");
+        shape->mNumVertices = 3;
+        shape->mVertices = new aiVector3D[3];
+        std::copy(mesh->mVertices, mesh->mVertices + 3, shape->mVertices);
+        shape->mVertices[2] += i == 0 ? aiVector3D(0, 0, 1) : aiVector3D(0.25f, 0, 0);
+    }
+    scene->mNumAnimations = 2;
+    scene->mAnimations = new aiAnimation *[2]{ new aiAnimation(), new aiAnimation() };
+    for (unsigned i = 0; i < 2; ++i) {
+        auto *clip = scene->mAnimations[i];
+        clip->mName = aiString(i == 0 ? "LiftClip" : "SideClip");
+        clip->mDuration = 24;
+        clip->mTicksPerSecond = 24;
+        clip->mNumMorphMeshChannels = 1;
+        clip->mMorphMeshChannels = new aiMeshMorphAnim *[1]{ new aiMeshMorphAnim() };
+        auto *channel = clip->mMorphMeshChannels[0];
+        channel->mName = aiString(binding);
+        channel->mNumKeys = i == 0 ? 3 : 2;
+        channel->mKeys = new aiMeshMorphKey[channel->mNumKeys];
+        for (unsigned k = 0; k < channel->mNumKeys; ++k) {
+            auto &key = channel->mKeys[k];
+            key.mTime = k * 24.0 / (channel->mNumKeys - 1);
+            key.mNumValuesAndWeights = i == 0 && k > 0 ? 2 : 1;
+            key.mValues = new unsigned[key.mNumValuesAndWeights]{};
+            key.mWeights = new double[key.mNumValuesAndWeights]{};
+        }
+    }
+    auto *keys = scene->mAnimations[0]->mMorphMeshChannels[0]->mKeys;
+    keys[1].mValues[0] = 1;
+    keys[1].mWeights[0] = 0.25;
+    keys[1].mValues[1] = 0;
+    keys[1].mWeights[1] = 0.5;
+    keys[2].mValues[0] = 0;
+    keys[2].mWeights[0] = 0.75;
+    keys[2].mValues[1] = 1;
+    keys[2].mWeights[1] = 0;
+    keys = scene->mAnimations[1]->mMorphMeshChannels[0]->mKeys;
+    keys[0].mValues[0] = 1;
+    keys[0].mWeights[0] = 0.8;
+    keys[1].mValues[0] = 1;
+    keys[1].mWeights[0] = 0.2;
+    return scene;
+}
+
+void checkMorphAnimation(const char *format, const char *binding) {
+    auto scene = morphAnimationScene(binding);
+    Assimp::Importer importer;
+    const auto *loaded = roundTrip(scene.get(), format, importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(2u, loaded->mNumAnimations);
+    for (unsigned i = 0; i < 2; ++i) {
+        auto *clip = loaded->mAnimations[i];
+        EXPECT_STREQ(scene->mAnimations[i]->mName.C_Str(), clip->mName.C_Str());
+        ASSERT_EQ(1u, clip->mNumMorphMeshChannels);
+        auto *channel = clip->mMorphMeshChannels[0];
+        ASSERT_EQ(i == 0 ? 3u : 2u, channel->mNumKeys);
+        for (unsigned k = 0; k < channel->mNumKeys; ++k) {
+            const auto &key = channel->mKeys[k];
+            double actual[2]{};
+            for (unsigned v = 0; v < key.mNumValuesAndWeights; ++v) {
+                ASSERT_LT(key.mValues[v], 2u);
+                actual[key.mValues[v]] = key.mWeights[v];
+            }
+            const double expected[3][2] = { { 0, 0 }, { 0.5, 0.25 }, { 0.75, 0 } };
+            EXPECT_NEAR(i == 0 ? expected[k][0] : 0, actual[0], 1e-6);
+            EXPECT_NEAR(i == 0 ? expected[k][1] : k == 0 ? 0.8 :
+                                                           0.2,
+                    actual[1], 1e-6);
+            EXPECT_NEAR(k / double(channel->mNumKeys - 1), key.mTime / clip->mTicksPerSecond, 1e-6);
+        }
+    }
+}
+
+TEST_P(FBXExporterRegression, PreservesMorphAnimationByMeshName) {
+    checkMorphAnimation(GetParam(), "TriangleGeometry");
+}
+TEST_P(FBXExporterRegression, PreservesImportedMorphAnimationBinding) {
+    checkMorphAnimation(GetParam(), "Triangle*0");
+}
+TEST_P(FBXExporterRegression, RejectsUnresolvedMorphAnimation) {
+    auto scene = morphAnimationScene("MissingMesh");
+    Assimp::Exporter exporter;
+    EXPECT_EQ(nullptr, exporter.ExportToBlob(scene.get(), GetParam()));
+}
+TEST_P(FBXExporterRegression, RejectsInvalidMorphTargetIndex) {
+    auto scene = morphAnimationScene("TriangleGeometry");
+    scene->mAnimations[0]->mMorphMeshChannels[0]->mKeys[0].mValues[0] = 2;
+    Assimp::Exporter exporter;
+    EXPECT_EQ(nullptr, exporter.ExportToBlob(scene.get(), GetParam()));
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif

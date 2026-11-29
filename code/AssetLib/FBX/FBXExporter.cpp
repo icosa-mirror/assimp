@@ -630,6 +630,43 @@ static unsigned CountGeometryObjects(const aiScene *scene) {
     return count;
 }
 
+// aiMeshMorphAnim normally names an aiMesh. The FBX importer uses the
+// owning model name followed by '*' and its geometry slot instead.
+static std::vector<unsigned> get_morph_meshes(const aiScene *scene, const aiMeshMorphAnim *channel) {
+    std::vector<unsigned> meshes;
+    const std::string binding = channel->mName.C_Str();
+    if (binding.empty()) throw DeadlyExportError("FBX: morph animation binding is empty");
+    for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+        if (binding == scene->mMeshes[i]->mName.C_Str()) meshes.push_back(i);
+    if (meshes.empty()) {
+        std::vector<const aiNode *> pending{ scene->mRootNode };
+        while (!pending.empty()) {
+            const auto *node = pending.back();
+            pending.pop_back();
+            for (unsigned i = 0; i < node->mNumMeshes; ++i) {
+                if (binding == std::string(node->mName.C_Str()) + "*" + std::to_string(i) &&
+                        std::find(meshes.begin(), meshes.end(), node->mMeshes[i]) == meshes.end())
+                    meshes.push_back(node->mMeshes[i]);
+            }
+            for (unsigned i = 0; i < node->mNumChildren; ++i)
+                pending.push_back(node->mChildren[i]);
+        }
+    }
+    if (meshes.empty()) throw DeadlyExportError("FBX: unresolved morph animation binding: ", binding);
+    if (!channel->mNumKeys || !channel->mKeys) throw DeadlyExportError("FBX: morph animation has no keys");
+    for (unsigned mesh : meshes) {
+        if (!scene->mMeshes[mesh]->mNumAnimMeshes) throw DeadlyExportError("FBX: morph animation mesh has no targets");
+        for (unsigned k = 0; k < channel->mNumKeys; ++k) {
+            const auto &key = channel->mKeys[k];
+            if (key.mNumValuesAndWeights && (!key.mValues || !key.mWeights)) throw DeadlyExportError("FBX: missing morph key values");
+            for (unsigned v = 0; v < key.mNumValuesAndWeights; ++v)
+                if (key.mValues[v] >= scene->mMeshes[mesh]->mNumAnimMeshes)
+                    throw DeadlyExportError("FBX: morph animation target index out of range");
+        }
+    }
+    return meshes;
+}
+
 void FBXExporter::WriteDefinitions () {
     // basically this is just bookkeeping:
     // determining how many of each type of object there are
@@ -968,8 +1005,18 @@ void FBXExporter::WriteDefinitions () {
         total_count += count;
     }
 
+    // Each node channel writes three curve nodes and nine scalar curves;
+    // each morph target writes one scalar curve and its curve node.
+    unsigned nodeChannels = 0, morphCurves = 0;
+    for (unsigned i = 0; i < mScene->mNumAnimations; ++i) {
+        const auto *animation = mScene->mAnimations[i];
+        nodeChannels += animation->mNumChannels;
+        for (unsigned j = 0; j < animation->mNumMorphMeshChannels; ++j)
+            for (unsigned mesh : get_morph_meshes(mScene, animation->mMorphMeshChannels[j]))
+                morphCurves += mScene->mMeshes[mesh]->mNumAnimMeshes;
+    }
     // AnimationCurveNode / FbxAnimCurveNode
-    count = mScene->mNumAnimations * 3;
+    count = nodeChannels * 3 + morphCurves;
     if (count) {
         n = FBX::Node("ObjectType", "AnimationCurveNode");
         n.AddChild("Count", count);
@@ -983,7 +1030,7 @@ void FBXExporter::WriteDefinitions () {
     }
 
     // AnimationCurve / FbxAnimCurve
-    count = mScene->mNumAnimations * 9;
+    count = nodeChannels * 9 + morphCurves;
     if (count) {
         n = FBX::Node("ObjectType", "AnimationCurve");
         n.AddChild("Count", count);
@@ -1191,6 +1238,7 @@ void FBXExporter::WriteObjects () {
     bool bJoinIdenticalVertices = mProperties->GetPropertyBool("bJoinIdenticalVertices", true);
     // save vertex_indices as it is needed later
     std::vector<std::vector<int32_t>> vVertexIndice(mScene->mNumMeshes);
+    std::vector<std::vector<int64_t>> morphChannelUids(mScene->mNumMeshes);
     std::vector<uint32_t> uniq_v_before_mi;
 
     const auto bTransparencyFactorReferencedToOpacity = mProperties->GetPropertyBool(AI_CONFIG_EXPORT_FBX_TRANSPARENCY_FACTOR_REFER_TO_OPACITY, false);
@@ -1966,6 +2014,7 @@ void FBXExporter::WriteObjects () {
       connections.emplace_back("C", "OO", deformer_uid, mesh_uids[node]);
       std::vector<int32_t> vertex_indices = vVertexIndice[mi];
 
+      morphChannelUids[mi].resize(m->mNumAnimMeshes);
       for (unsigned int am = 0; am < m->mNumAnimMeshes; ++am) {
         aiAnimMesh *pAnimMesh = m->mAnimMeshes[am];
         std::string blendshape_name = pAnimMesh->mName.data;
@@ -2027,6 +2076,7 @@ void FBXExporter::WriteObjects () {
         // Add blendshape Channel Deformer
         FBX::Node sdnode("Deformer");
         const int64_t blendchannel_uid = generate_uid();
+        morphChannelUids[mi][am] = blendchannel_uid;
         sdnode.AddProperties(
             blendchannel_uid, blendshape_name + FBX::SEPARATOR + "SubDeformer", "BlendShapeChannel"
         );
@@ -2670,6 +2720,40 @@ void FBXExporter::WriteObjects () {
             WriteAnimationCurve(outstream, S.x, times, xval, ids[2], "d|X");
             WriteAnimationCurve(outstream, S.y, times, yval, ids[2], "d|Y");
             WriteAnimationCurve(outstream, S.z, times, zval, ids[2], "d|Z");
+        }
+    }
+
+    // Morph weights animate the BlendShapeChannel's scalar DeformPercent.
+    // Sparse keys omit targets whose weight is zero; emit every target so that
+    // switching between clips cannot retain a weight from the previous clip.
+    for (unsigned ai = 0; ai < mScene->mNumAnimations; ++ai) {
+        const auto *animation = mScene->mAnimations[ai];
+        for (unsigned ci = 0; ci < animation->mNumMorphMeshChannels; ++ci) {
+            const auto *channel = animation->mMorphMeshChannels[ci];
+            for (unsigned mi : get_morph_meshes(mScene, channel)) {
+                for (unsigned target = 0; target < morphChannelUids[mi].size(); ++target) {
+                    const int64_t uid = generate_uid();
+                    FBX::Node curveNode("AnimationCurveNode");
+                    curveNode.AddProperties(uid, "DeformPercent" + FBX::SEPARATOR + "AnimCurveNode", "");
+                    FBX::Node properties("Properties70");
+                    properties.AddP70numberA("d|DeformPercent", 0.0);
+                    curveNode.AddChild(properties);
+                    curveNode.Dump(outstream, binary, 1);
+                    connections.emplace_back("C", "OO", uid, animation_layer_uids[ai]);
+                    connections.emplace_back("C", "OP", uid, morphChannelUids[mi][target], "DeformPercent");
+                    std::vector<int64_t> times;
+                    std::vector<float> values;
+                    for (unsigned k = 0; k < channel->mNumKeys; ++k) {
+                        const auto &key = channel->mKeys[k];
+                        double weight = 0;
+                        for (unsigned v = 0; v < key.mNumValuesAndWeights; ++v)
+                            if (key.mValues[v] == target) weight = key.mWeights[v];
+                        times.push_back(to_ktime(key.mTime, animation));
+                        values.push_back(static_cast<float>(weight * 100.0));
+                    }
+                    WriteAnimationCurve(outstream, 0.0, times, values, uid, "d|DeformPercent");
+                }
+            }
         }
     }
 
