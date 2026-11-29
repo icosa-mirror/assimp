@@ -1530,6 +1530,12 @@ void FBXExporter::WriteObjects () {
         // Usually assimp only stores the colour,
         // so we can just leave the factors at the default "1.0".
 
+        if (m->Get(AI_MATKEY_COLOR_EMISSIVE, c) == aiReturn_SUCCESS) {
+            p.AddP70colorA("EmissiveColor", c.r, c.g, c.b);
+            ai_real intensity = 1.0;
+            m->Get(AI_MATKEY_EMISSIVE_INTENSITY, intensity);
+            p.AddP70numberA("EmissiveFactor", intensity);
+        }
         // first we can export the "standard" properties
         if (m->Get(AI_MATKEY_COLOR_AMBIENT, c) == aiReturn_SUCCESS) {
             p.AddP70colorA("AmbientColor", c.r, c.g, c.b);

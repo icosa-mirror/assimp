@@ -1,0 +1,114 @@
+/*
+---------------------------------------------------------------------------
+Open Asset Import Library (assimp)
+---------------------------------------------------------------------------
+
+Copyright (c) 2006-2026, assimp team
+
+All rights reserved.
+
+Redistribution and use of this software in source and binary forms,
+with or without modification, are permitted provided that the following
+conditions are met:
+
+* Redistributions of source code must retain the above
+copyright notice, this list of conditions and the
+following disclaimer.
+
+* Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the
+following disclaimer in the documentation and/or other
+materials provided with the distribution.
+
+* Neither the name of the assimp team, nor the names of its
+contributors may be used to endorse or promote products
+derived from this software without specific prior
+written permission of the assimp team.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+---------------------------------------------------------------------------
+*/
+#include <assimp/config.h>
+#include <assimp/material.h>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#include <gtest/gtest.h>
+#include <assimp/Exporter.hpp>
+#include <assimp/Importer.hpp>
+#include <memory>
+
+#if !defined(ASSIMP_BUILD_NO_EXPORT) && !defined(ASSIMP_BUILD_NO_FBX_EXPORTER) && !defined(ASSIMP_BUILD_NO_FBX_IMPORTER)
+namespace {
+
+std::unique_ptr<aiScene> triangleScene() {
+    auto scene = std::make_unique<aiScene>();
+    scene->mRootNode = new aiNode("Root");
+    auto *node = new aiNode("Triangle");
+    node->mParent = scene->mRootNode;
+    scene->mRootNode->mNumChildren = 1;
+    scene->mRootNode->mChildren = new aiNode *[1]{ node };
+    node->mNumMeshes = 1;
+    node->mMeshes = new unsigned[1]{ 0 };
+    scene->mNumMeshes = 1;
+    scene->mMeshes = new aiMesh *[1]{ new aiMesh() };
+    auto *mesh = scene->mMeshes[0];
+    mesh->mPrimitiveTypes = aiPrimitiveType_TRIANGLE;
+    mesh->mNumVertices = 3;
+    mesh->mVertices = new aiVector3D[3]{ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+    mesh->mNormals = new aiVector3D[3]{ { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 } };
+    mesh->mNumFaces = 1;
+    mesh->mFaces = new aiFace[1];
+    mesh->mFaces[0].mNumIndices = 3;
+    mesh->mFaces[0].mIndices = new unsigned[3]{ 0, 1, 2 };
+    scene->mNumMaterials = 1;
+    scene->mMaterials = new aiMaterial *[1]{ new aiMaterial() };
+    aiString name("Material");
+    scene->mMaterials[0]->AddProperty(&name, AI_MATKEY_NAME);
+    return scene;
+}
+
+const aiScene *roundTrip(const aiScene *scene, const char *format, Assimp::Importer &importer) {
+    Assimp::Exporter exporter;
+    const aiExportDataBlob *blob = exporter.ExportToBlob(scene, format);
+    if (!blob) {
+        ADD_FAILURE() << exporter.GetErrorString();
+        return nullptr;
+    }
+    importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, false);
+    return importer.ReadFileFromMemory(blob->data, blob->size, aiProcess_ValidateDataStructure, "fbx");
+}
+
+class FBXExporterRegression : public testing::TestWithParam<const char *> {};
+
+TEST_P(FBXExporterRegression, WritesModernEmissiveProperties) {
+    auto scene = triangleScene();
+    const aiColor3D emission(0.3f, 0.2f, 0.1f);
+    const float intensity = 2.5f;
+    scene->mMaterials[0]->AddProperty(&emission, 1, AI_MATKEY_COLOR_EMISSIVE);
+    scene->mMaterials[0]->AddProperty(&intensity, 1, AI_MATKEY_EMISSIVE_INTENSITY);
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMaterials);
+    // A consumer of the modern colour/factor pair must recover the supplied
+    // emission intensity, rather than the legacy field or template defaults.
+    aiColor3D actual;
+    ASSERT_EQ(aiReturn_SUCCESS, loaded->mMaterials[0]->Get(AI_MATKEY_COLOR_EMISSIVE, actual));
+    EXPECT_NEAR(emission.r * intensity, actual.r, 1e-6f);
+    EXPECT_NEAR(emission.g * intensity, actual.g, 1e-6f);
+    EXPECT_NEAR(emission.b * intensity, actual.b, 1e-6f);
+}
+
+INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
+} // namespace
+#endif

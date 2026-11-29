@@ -127,6 +127,7 @@ SET( IMPORTERS
   unit/utHMPImportExport.cpp
   unit/utIFCImportExport.cpp
   unit/utFBXImporterExporter.cpp
+  unit/utFBXExporterRegression.cpp
   unit/utImporter.cpp
   unit/ImportExport/utExporter.cpp
   unit/ut3DImportExport.cpp
