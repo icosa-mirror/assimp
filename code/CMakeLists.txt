@@ -610,6 +610,8 @@ SET( FBX_COMMON_SRCS
 )
 
 ADD_ASSIMP_IMPORTER( FBX
+  AssetLib/FBX/FBXLegacy.cpp
+  AssetLib/FBX/FBXLegacy.h
   AssetLib/FBX/FBXImporter.cpp
   AssetLib/FBX/FBXCompileConfig.h
   AssetLib/FBX/FBXImporter.h

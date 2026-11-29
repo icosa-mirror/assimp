@@ -49,6 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "FBXConverter.h"
 #include "FBXDocument.h"
+#include "FBXLegacy.h"
 #include "FBXParser.h"
 #include "FBXTokenizer.h"
 #include "FBXUtil.h"
@@ -148,6 +149,8 @@ void FBXImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
 	// broad-phase tokenized pass in which we identify the core
 	// syntax elements of FBX (brackets, commas, key:value mappings)
 	TokenList tokens;
+    TokenList normalizedTokens;
+    std::string normalizedContents;
     Assimp::StackAllocator tempAllocator;
     try {
 		bool is_binary = false;
@@ -163,9 +166,15 @@ void FBXImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
         Parser parser(tokens, tempAllocator, is_binary);
 
 		// take the raw parse-tree and convert it to a FBX DOM
-		Document doc(parser, mSettings);
+        normalizedContents = NormalizeLegacyAscii(parser, mSettings);
+        std::unique_ptr<Parser> normalizedParser;
+        if (!normalizedContents.empty()) {
+            Tokenize(normalizedTokens, normalizedContents.c_str(), tempAllocator);
+            normalizedParser = std::make_unique<Parser>(normalizedTokens, tempAllocator, false);
+        }
+        Document doc(normalizedParser ? *normalizedParser : parser, mSettings);
 
-		// convert the FBX DOM to aiScene
+        // convert the FBX DOM to aiScene
 		ConvertToAssimpScene(pScene, doc, mSettings.removeEmptyBones);
 
 		// size relative to cm
@@ -181,9 +190,11 @@ void FBXImporter::InternReadFile(const std::string &pFile, aiScene *pScene, IOSy
 
 		// This collection does not own the memory for the tokens, but we need to call their d'tor
         std::for_each(tokens.begin(), tokens.end(), Util::destructor_fun<Token>());
+        std::for_each(normalizedTokens.begin(), normalizedTokens.end(), Util::destructor_fun<Token>());
 
     } catch (std::exception &) {
         std::for_each(tokens.begin(), tokens.end(), Util::destructor_fun<Token>());
+        std::for_each(normalizedTokens.begin(), normalizedTokens.end(), Util::destructor_fun<Token>());
         throw;
 	}
 }
