@@ -139,6 +139,33 @@ TEST_P(FBXExporterRegression, PreservesRawMaterialStrings) {
     EXPECT_STREQ(value.C_Str(), actual.C_Str());
 }
 
+TEST_P(FBXExporterRegression, PreservesSharedStaticGeometry) {
+    auto scene = triangleScene();
+    auto *first = scene->mRootNode->mChildren[0];
+    auto *second = new aiNode("MirroredInstance");
+    second->mParent = scene->mRootNode;
+    second->mNumMeshes = 1;
+    second->mMeshes = new unsigned[1]{ 0 };
+    second->mTransformation.a1 = -1;
+    second->mTransformation.a4 = 5;
+    delete[] scene->mRootNode->mChildren;
+    scene->mRootNode->mNumChildren = 2;
+    scene->mRootNode->mChildren = new aiNode *[2]{ first, second };
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMeshes);
+    const aiNode *a = loaded->mRootNode->FindNode("Triangle");
+    const aiNode *b = loaded->mRootNode->FindNode("MirroredInstance");
+    ASSERT_NE(nullptr, a);
+    ASSERT_NE(nullptr, b);
+    ASSERT_EQ(1u, a->mNumMeshes);
+    ASSERT_EQ(1u, b->mNumMeshes);
+    EXPECT_EQ(a->mMeshes[0], b->mMeshes[0]);
+    EXPECT_FLOAT_EQ(-1, b->mTransformation.a1);
+    EXPECT_FLOAT_EQ(5, b->mTransformation.a4);
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif

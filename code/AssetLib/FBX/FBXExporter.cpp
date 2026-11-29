@@ -606,6 +606,30 @@ static size_t count_deformers(const aiScene* scene) {
     return count;
 }
 
+// Share only static geometry; skin/bind and blend-shape paths remain unchanged.
+static bool StaticGeometryKey(const aiScene *scene, const aiNode *node, std::vector<unsigned> &key) {
+    if (node->mNumMeshes == 0) return false;
+    for (unsigned i = 0; i < node->mNumMeshes; ++i) {
+        const aiMesh *mesh = scene->mMeshes[node->mMeshes[i]];
+        if (mesh->mNumBones || mesh->mNumAnimMeshes) return false;
+    }
+    key.assign(node->mMeshes, node->mMeshes + node->mNumMeshes);
+    return true;
+}
+
+static unsigned CountGeometryObjects(const aiScene *scene) {
+    unsigned count = 0;
+    std::set<std::vector<unsigned>> staticKeys;
+    std::function<void(const aiNode *)> visit = [&](const aiNode *node) {
+        std::vector<unsigned> key;
+        if (node->mNumMeshes && (!StaticGeometryKey(scene, node, key) || staticKeys.insert(key).second)) ++count;
+        for (unsigned i = 0; i < node->mNumChildren; ++i)
+            visit(node->mChildren[i]);
+    };
+    visit(scene->mRootNode);
+    return count;
+}
+
 void FBXExporter::WriteDefinitions () {
     // basically this is just bookkeeping:
     // determining how many of each type of object there are
@@ -802,7 +826,7 @@ void FBXExporter::WriteDefinitions () {
 
     // Geometry / FbxMesh
     // <~~ aiMesh
-    count = mScene->mNumMeshes;
+    count = CountGeometryObjects(mScene);
 
     // Blendshapes are considered Geometry
     int32_t bsDeformerCount=0;
@@ -1173,6 +1197,7 @@ void FBXExporter::WriteObjects () {
 
     // geometry (aiMesh)
     mesh_uids.clear();
+    std::map<std::vector<unsigned>, int64_t> staticGeometryUids;
     indent = 1;
     std::function<void(const aiNode*)> visit_node_geo = [&](const aiNode *node) {
         if (node->mNumMeshes == 0) {
@@ -1182,10 +1207,21 @@ void FBXExporter::WriteObjects () {
           return;
         }
 
+        std::vector<unsigned> staticKey;
+        if (StaticGeometryKey(mScene, node, staticKey)) {
+            const auto existing = staticGeometryUids.find(staticKey);
+            if (existing != staticGeometryUids.end()) {
+                mesh_uids[node] = existing->second;
+                for (unsigned i = 0; i < node->mNumChildren; ++i)
+                    visit_node_geo(node->mChildren[i]);
+                return;
+            }
+        }
         // start the node record
         FBX::Node n("Geometry");
         int64_t uid = generate_uid();
         mesh_uids[node] = uid;
+        if (!staticKey.empty()) staticGeometryUids.emplace(staticKey, uid);
         n.AddProperty(uid);
         n.AddProperty(FBX::SEPARATOR + "Geometry");
         n.AddProperty("Mesh");
