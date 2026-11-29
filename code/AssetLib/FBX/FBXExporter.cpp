@@ -1200,6 +1200,11 @@ void FBXExporter::WriteObjects () {
         std::vector<int32_t> vertex_indices;
 
         std::vector<double> normal_data;
+        std::vector<double> tangent_data, binormal_data;
+        bool allHaveTangents = true;
+        for (unsigned i = 0; i < node->mNumMeshes; ++i) {
+            allHaveTangents = allHaveTangents && mScene->mMeshes[node->mMeshes[i]]->HasTangentsAndBitangents();
+        }
         std::vector<double> color_data;
 
         std::vector<int32_t> polygon_data;
@@ -1279,6 +1284,17 @@ void FBXExporter::WriteObjects () {
             }
           }
 
+          if (allHaveTangents) {
+              for (unsigned fi = 0; fi < m->mNumFaces; ++fi) {
+                  const aiFace &face = m->mFaces[fi];
+                  for (unsigned corner = 0; corner < face.mNumIndices; ++corner) {
+                      const unsigned vi = face.mIndices[corner];
+                      const aiVector3D &t = m->mTangents[vi], &b = m->mBitangents[vi];
+                      tangent_data.insert(tangent_data.end(), { t.x, t.y, t.z });
+                      binormal_data.insert(binormal_data.end(), { b.x, b.y, b.z });
+                  }
+              }
+          }
           const int32_t colorChannelIndex = 0;
           if (m->HasVertexColors(colorChannelIndex)) {
             color_data.reserve(4 * polygon_data.size());
@@ -1384,6 +1400,17 @@ void FBXExporter::WriteObjects () {
 	    vertexcolors.End(outstream, binary, indent, true);
         }
 
+        if (!tangent_data.empty()) {
+            for (bool binormal : { false, true }) {
+                FBX::Node basis(binormal ? "LayerElementBinormal" : "LayerElementTangent", int32_t(0));
+                basis.AddChild("Version", int32_t(101));
+                basis.AddChild("Name", "");
+                basis.AddChild("MappingInformationType", "ByPolygonVertex");
+                basis.AddChild("ReferenceInformationType", "Direct");
+                basis.AddChild(binormal ? "Binormals" : "Tangents", binormal ? binormal_data : tangent_data);
+                basis.Dump(outstream, binary, indent);
+            }
+        }
         for (uint32_t uvi = 0; uvi < uv_data.size(); uvi++) {
           FBX::Node uv("LayerElementUV", int32_t(uvi));
           uv.Begin(outstream, binary, indent);
@@ -1449,6 +1476,14 @@ void FBXExporter::WriteObjects () {
 		    layer.AddChild(le);
         }
 
+        if (!tangent_data.empty()) {
+            for (const char *type : { "LayerElementTangent", "LayerElementBinormal" }) {
+                FBX::Node basis("LayerElement");
+                basis.AddChild("Type", type);
+                basis.AddChild("TypedIndex", int32_t(0));
+                layer.AddChild(basis);
+            }
+        }
         le = FBX::Node("LayerElement");
         le.AddChild("Type", "LayerElementMaterial");
         le.AddChild("TypedIndex", int32_t(0));

@@ -109,6 +109,23 @@ TEST_P(FBXExporterRegression, WritesModernEmissiveProperties) {
     EXPECT_NEAR(emission.b * intensity, actual.b, 1e-6f);
 }
 
+TEST_P(FBXExporterRegression, PreservesTangentBasis) {
+    auto scene = triangleScene();
+    scene->mMeshes[0]->mTangents = new aiVector3D[3]{ { 1, 0, 0 }, { 0, 1, 0 }, { 1, 0, 0 } };
+    scene->mMeshes[0]->mBitangents = new aiVector3D[3]{ { 0, 1, 0 }, { -1, 0, 0 }, { 0, -1, 0 } };
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumMeshes);
+    const aiMesh *mesh = loaded->mMeshes[0];
+    ASSERT_TRUE(mesh->HasTangentsAndBitangents());
+    ASSERT_EQ(3u, mesh->mNumVertices);
+    for (unsigned i = 0; i < 3; ++i) {
+        EXPECT_EQ(scene->mMeshes[0]->mTangents[i], mesh->mTangents[i]);
+        EXPECT_EQ(scene->mMeshes[0]->mBitangents[i], mesh->mBitangents[i]);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(FbxEncodings, FBXExporterRegression, testing::Values("fbx", "fbxa"));
 } // namespace
 #endif
