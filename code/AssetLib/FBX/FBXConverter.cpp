@@ -1271,8 +1271,7 @@ unsigned int FBXConverter::ConvertMeshSingleMaterial(const MeshGeometry &mesh, c
                 auto geoMetryName = FixAnimMeshName(shapeGeometry->Name());
                 if (aniName.empty()) {
                     aniName = geoMetryName;
-                }
-                else if (aniName.find('.') == aniName.npos) {
+                } else if (aniName.find('.') == aniName.npos && aniName != geoMetryName) {
                     aniName += "." + geoMetryName;
                 }
                 animMesh->mName.Set(aniName);

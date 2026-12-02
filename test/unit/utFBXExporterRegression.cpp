@@ -351,6 +351,17 @@ TEST_P(FBXExporterRegression, RejectsInvalidMorphTargetIndex) {
     EXPECT_EQ(nullptr, exporter.ExportToBlob(scene.get(), GetParam()));
 }
 
+TEST_P(FBXExporterRegression, PreservesMorphTargetNames) {
+    auto scene = morphAnimationScene("TriangleGeometry");
+    scene->mMeshes[0]->mAnimMeshes[1]->mName = aiString("face.Frown");
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(2u, loaded->mMeshes[0]->mNumAnimMeshes);
+    EXPECT_STREQ(scene->mMeshes[0]->mAnimMeshes[0]->mName.C_Str(), loaded->mMeshes[0]->mAnimMeshes[0]->mName.C_Str());
+    EXPECT_STREQ(scene->mMeshes[0]->mAnimMeshes[1]->mName.C_Str(), loaded->mMeshes[0]->mAnimMeshes[1]->mName.C_Str());
+}
+
 TEST_P(FBXExporterRegression, PreservesDefaultMorphWeights) {
     auto scene = morphAnimationScene("TriangleGeometry");
     for (unsigned i = 0; i < scene->mNumAnimations; ++i)
