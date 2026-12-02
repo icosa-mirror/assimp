@@ -216,6 +216,42 @@ TEST_P(FBXExporterRegression, PreservesAnimatedScale) {
     EXPECT_NEAR(1, actual->mDuration / actual->mTicksPerSecond, 1e-6);
 }
 
+TEST_P(FBXExporterRegression, PreservesRotationsNearGimbalLock) {
+    auto scene = triangleScene();
+    scene->mNumAnimations = 1;
+    scene->mAnimations = new aiAnimation *[1]{ new aiAnimation() };
+    auto *animation = scene->mAnimations[0];
+    animation->mName = aiString("NearGimbal");
+    animation->mTicksPerSecond = 24;
+    animation->mDuration = 24;
+    animation->mNumChannels = 1;
+    animation->mChannels = new aiNodeAnim *[1]{ new aiNodeAnim() };
+    auto *channel = animation->mChannels[0];
+    channel->mNodeName = aiString("Triangle");
+    channel->mNumPositionKeys = 1;
+    channel->mPositionKeys = new aiVectorKey[1]{ { 0, aiVector3D() } };
+    channel->mNumScalingKeys = 1;
+    channel->mScalingKeys = new aiVectorKey[1]{ { 0, { 1, 1, 1 } } };
+    aiQuaternion expected(0.50133f, -0.50133f, -0.49867f, -0.49867f);
+    expected.Normalize();
+    channel->mNumRotationKeys = 2;
+    channel->mRotationKeys = new aiQuatKey[2]{ { 0, expected }, { 24, aiQuaternion() } };
+    Assimp::Importer importer;
+    const aiScene *loaded = roundTrip(scene.get(), GetParam(), importer);
+    ASSERT_NE(nullptr, loaded) << importer.GetErrorString();
+    ASSERT_EQ(1u, loaded->mNumAnimations);
+    ASSERT_EQ(1u, loaded->mAnimations[0]->mNumChannels);
+    const auto *actual = loaded->mAnimations[0]->mChannels[0];
+    ASSERT_GE(actual->mNumRotationKeys, 2u);
+    const auto expectedMatrix = expected.GetMatrix();
+    const auto actualMatrix = actual->mRotationKeys[0].mValue.GetMatrix();
+    for (unsigned row = 0; row < 3; ++row) {
+        for (unsigned column = 0; column < 3; ++column) {
+            EXPECT_NEAR(expectedMatrix[row][column], actualMatrix[row][column], 1e-6);
+        }
+    }
+}
+
 std::unique_ptr<aiScene> morphAnimationScene(const char *binding) {
     auto scene = triangleScene();
     auto *mesh = scene->mMeshes[0];

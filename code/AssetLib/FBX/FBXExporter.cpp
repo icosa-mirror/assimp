@@ -1162,7 +1162,9 @@ void regulate_euler_angles_in_track(
 ){
     // fix Gimbal Lock
     constexpr float half_pi_deg = 90;
-    constexpr float epsilon = 1; // 1°
+    // The coupled-axis identity is valid only at the singularity, not
+    // throughout a one-degree neighborhood of it.
+    constexpr float epsilon = 1e-5f;
     if (fabs(euler_y - half_pi_deg) < epsilon) {
         float delta = euler_z - euler_x;
         float x1 = ref_euler_x, z1 = x1 + delta, d1 = ref_euler_z - z1;
@@ -2686,14 +2688,18 @@ void FBXExporter::WriteObjects () {
             for (size_t ki = 0; ki < na->mNumRotationKeys; ++ki) {
                 const aiQuatKey& k = na->mRotationKeys[ki];
                 times.push_back(to_ktime(k.mTime, anim));
-                // TODO: aiQuaternion method to convert to Euler...
-                aiMatrix4x4 m(k.mValue.GetMatrix());
-                aiVector3D qs, qr, qt;
+                // A float matrix loses significant orientation precision near
+                // gimbal lock. Normalize and decompose in double precision before
+                // rounding the Euler curve values back to FBX's float storage.
+                aiQuaterniont<double> preciseQuaternion(k.mValue.w, k.mValue.x, k.mValue.y, k.mValue.z);
+                preciseQuaternion.Normalize();
+                aiMatrix4x4t<double> m(preciseQuaternion.GetMatrix());
+                aiVector3t<double> qs, qr, qt;
                 m.Decompose(qs, qr, qt);
-                qr = AI_RAD_TO_DEG(qr);
-                xval.push_back(qr.x);
-                yval.push_back(qr.y);
-                zval.push_back(qr.z);
+                qr *= 180.0 / std::acos(-1.0);
+                xval.push_back(static_cast<float>(qr.x));
+                yval.push_back(static_cast<float>(qr.y));
+                zval.push_back(static_cast<float>(qr.z));
             }
             for (size_t ki = 0; ki < xval.size(); ki++) {
                 if (ki > 0) { // not first
