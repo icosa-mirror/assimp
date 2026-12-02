@@ -1603,8 +1603,24 @@ void FBXConverter::ConvertWeights(aiMesh *out, const MeshGeometry &geo, const ai
     std::vector<size_t> out_indices, index_out_indices, count_out_indices;
 
     const Skin &sk = *geo.DeformerSkin();
+    if (doc.Settings().requireSupportedDeformation) {
+        const Scope &scope = GetRequiredScope(sk.SourceElement());
+        if (const Element *type = scope["SkinningType"]) {
+            if (ParseTokenAsString(GetRequiredToken(*type, 0)) != "Linear") {
+                DOMError("Unsupported FBX skinning type: only linear skinning is retained; dual-quaternion and blended skinning require explicit support", type);
+            }
+        }
+        for (const Cluster *cluster : sk.Clusters()) {
+            const Scope &clusterScope = GetRequiredScope(cluster->SourceElement());
+            if (const Element *mode = clusterScope["Mode"]) {
+                if (ParseTokenAsString(GetRequiredToken(*mode, 0)) != "Normalize") {
+                    DOMError("Unsupported FBX cluster mode: normalized weights are required; additive and total-one modes require explicit support", mode);
+                }
+            }
+        }
+    }
 
-    std::vector<aiBone*> bones;
+    std::vector<aiBone *> bones;
     const bool no_mat_check = materialIndex == NO_MATERIAL_SEPARATION;
     ai_assert(no_mat_check || outputVertStartIndices);
 
@@ -2669,6 +2685,9 @@ std::string FBXConverter::FixAnimMeshName(const std::string &name) {
 
 void FBXConverter::ConvertAnimationStack(const AnimationStack &st) {
     const AnimationLayerList &layers = st.Layers();
+    if (doc.Settings().requireSupportedDeformation && layers.size() > 1) {
+        DOMError("Unsupported FBX animation layers: layered blending cannot be retained", &st.SourceElement());
+    }
     if (layers.empty()) {
         return;
     }

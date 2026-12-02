@@ -60,6 +60,7 @@ struct ImportSettings {
             readLights(true),
             readAnimations(true),
             requireLinearAnimation(false),
+            requireSupportedDeformation(false),
             readWeights(true),
             useSkeleton(false),
             preservePivots(true),
@@ -112,6 +113,9 @@ struct ImportSettings {
 
     /** Reject unsupported interpolation instead of silently flattening it. */
     bool requireLinearAnimation;
+
+    /** Reject unsupported skinning, cluster modes and animation layers. */
+    bool requireSupportedDeformation;
 
     /** read bones (vertex weights and deform info).
      *  Default value is true. */

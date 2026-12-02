@@ -112,6 +112,7 @@ void FBXImporter::SetupProperties(const Importer *pImp) {
     mSettings.readLights = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_LIGHTS, true);
     mSettings.readAnimations = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_ANIMATIONS, true);
     mSettings.requireLinearAnimation = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_REQUIRE_LINEAR_ANIMATION, false);
+    mSettings.requireSupportedDeformation = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_REQUIRE_SUPPORTED_DEFORMATION, false);
     mSettings.readWeights = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_WEIGHTS, true);
     mSettings.strictMode = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_STRICT_MODE, false);
     mSettings.preservePivots = pImp->GetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, true);

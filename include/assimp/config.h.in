@@ -618,6 +618,13 @@ enum aiComponent
 #define AI_CONFIG_IMPORT_FBX_REQUIRE_LINEAR_ANIMATION "IMPORT_FBX_REQUIRE_LINEAR_ANIMATION"
 
 // ---------------------------------------------------------------------------
+/** @brief Reject deformation semantics not represented by the FBX converter.
+ * Requires linear skinning, normalized cluster weights and a single animation
+ * layer per stack. Property type: bool. Default: false.
+ */
+#define AI_CONFIG_IMPORT_FBX_REQUIRE_SUPPORTED_DEFORMATION "IMPORT_FBX_REQUIRE_SUPPORTED_DEFORMATION"
+
+// ---------------------------------------------------------------------------
 /** @brief Set whether the fbx importer will read weights.
  *
  * The default value is true (1)
