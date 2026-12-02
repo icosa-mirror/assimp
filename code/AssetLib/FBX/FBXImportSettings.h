@@ -59,6 +59,7 @@ struct ImportSettings {
             readCameras(true),
             readLights(true),
             readAnimations(true),
+            requireLinearAnimation(false),
             readWeights(true),
             useSkeleton(false),
             preservePivots(true),
@@ -108,6 +109,9 @@ struct ImportSettings {
     /** import animations (i.e. animation curves, the node
      *  skeleton is always imported). Default value is true. */
     bool readAnimations;
+
+    /** Reject unsupported interpolation instead of silently flattening it. */
+    bool requireLinearAnimation;
 
     /** read bones (vertex weights and deform info).
      *  Default value is true. */

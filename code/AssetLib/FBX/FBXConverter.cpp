@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "FBXConverter.h"
 #include "FBXDocument.h"
+#include "FBXDocumentUtil.h"
 #include "FBXImporter.h"
 #include "FBXMeshGeometry.h"
 #include "FBXParser.h"
@@ -2707,6 +2708,19 @@ void FBXConverter::ConvertAnimationStack(const AnimationStack &st) {
         const AnimationCurveNodeList &nodes = layer->Nodes(prop_whitelist, 4);
         for (const AnimationCurveNode *node : nodes) {
             ai_assert(node);
+            if (doc.Settings().requireLinearAnimation) {
+                for (const auto &entry : node->Curves()) {
+                    const AnimationCurve &curve = *entry.second;
+                    if (curve.GetKeys().size() < 2) {
+                        continue;
+                    }
+                    const auto &flags = curve.GetFlags();
+                    if (flags.empty() || std::any_of(flags.begin(), flags.end(),
+                                                 [](unsigned int flag) { return (flag & 0x0e) != 0x04; })) {
+                        DOMError("Unsupported FBX animation interpolation: explicit linear curves are required; constant/stepped and cubic curves cannot be retained", &curve.SourceElement());
+                    }
+                }
+            }
             const Model *const model = dynamic_cast<const Model *>(node->Target());
             if (model) {
                 const std::string &curName = FixNodeName(model->Name());

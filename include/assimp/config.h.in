@@ -610,6 +610,14 @@ enum aiComponent
     "IMPORT_FBX_READ_ANIMATIONS"
 
 // ---------------------------------------------------------------------------
+/** @brief Require explicit linear FBX animation interpolation.
+ * Opt in to reject multi-key constant/stepped, cubic or unspecified curves
+ * rather than silently flattening their semantics in the converter.
+ * Property type: bool. Default: false.
+ */
+#define AI_CONFIG_IMPORT_FBX_REQUIRE_LINEAR_ANIMATION "IMPORT_FBX_REQUIRE_LINEAR_ANIMATION"
+
+// ---------------------------------------------------------------------------
 /** @brief Set whether the fbx importer will read weights.
  *
  * The default value is true (1)
