@@ -61,6 +61,46 @@ const std::set<std::string> arrayFields{
     "UV", "UVIndex", "Colors", "ColorIndex", "ColorsIndex", "Materials", "Smoothing"
 };
 
+// Blender 6.1 exports can contain a default take even for static geometry.
+// Only discard unchanging default-pose metadata, never a named or moving clip.
+bool staticDefaultChannels(const Scope &scope, size_t depth = 0) {
+    if (depth > 128) return false;
+    const Element *count = scope["KeyCount"];
+    const Element *keys = scope["Key"];
+    if (count || keys) {
+        if (!count) return false;
+        const int keyCount = ParseTokenAsInt(GetRequiredToken(*count, 0));
+        if (keyCount == 0) {
+            if (keys && !keys->Tokens().empty()) return false;
+        } else if (keyCount == 1) {
+            const Element *defaults = scope["Default"];
+            if (!keys || keys->Tokens().size() != 3 || !defaults) return false;
+            if (ParseTokenAsFloat(GetRequiredToken(*keys, 1)) !=
+                    ParseTokenAsFloat(GetRequiredToken(*defaults, 0))) return false;
+        } else {
+            return false;
+        }
+    }
+    for (const auto &entry : scope.Elements()) {
+        if (const Scope *child = entry.second->Compound()) {
+            if (!staticDefaultChannels(*child, depth + 1)) return false;
+        }
+    }
+    return true;
+}
+
+bool staticDefaultTake(const Scope &takes) {
+    size_t count = 0;
+    for (const auto &entry : takes.Elements()) {
+        if (entry.first != "Take") continue;
+        if (++count > 1) return false;
+        const std::string name = ParseTokenAsString(GetRequiredToken(*entry.second, 0));
+        if (name != "Default Take" && name != "DefaultTake") return false;
+        if (!staticDefaultChannels(GetRequiredScope(*entry.second))) return false;
+    }
+    return count == 1;
+}
+
 class Normalizer {
     const Scope &root;
     std::map<std::string, uint64_t> ids{ { "Model::Scene", 0 } };
@@ -135,7 +175,8 @@ public:
         const Scope &connections = GetRequiredScope(GetRequiredElement(root, "Connections"));
         if (settings.readAnimations) {
             const auto *takes = root["Takes"];
-            if (takes && takes->Compound() && (*takes->Compound())["Take"])
+            if (takes && takes->Compound() && (*takes->Compound())["Take"] &&
+                    !staticDefaultTake(*takes->Compound()))
                 throw DeadlyImportError("FBX 6.1 animation is unsupported; disable FBX_READ_ANIMATIONS for a static import");
         }
         for (const auto &item : objects.Elements()) {

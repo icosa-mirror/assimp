@@ -107,6 +107,39 @@ TEST(FBXLegacy, ImportsStaticNamedObjectsAndEmbeddedGeometry) {
     EXPECT_FLOAT_EQ(100, units);
 }
 
+TEST(FBXLegacy, ImportsStaticDefaultTakeWithoutAnimationLoss) {
+    const auto text = staticLegacy("", R"FBX(
+Takes: {
+ Take: "Default Take" {
+  Model: "Model::Triangle" {
+   Channel: "Transform" {
+    Channel: "T" {
+     Channel: "X" { Default: 1 KeyCount: 1 Key: 0,1,L }
+    }
+   }
+  }
+ }
+}
+)FBX");
+    Assimp::Importer importer;
+    const auto *scene = load(importer, text);
+    ASSERT_NE(nullptr, scene) << importer.GetErrorString();
+    EXPECT_EQ(0u, scene->mNumAnimations);
+    ASSERT_EQ(1u, scene->mRootNode->mNumChildren);
+    EXPECT_FLOAT_EQ(1, scene->mRootNode->mChildren[0]->mTransformation.a4);
+}
+
+TEST(FBXLegacy, RejectsMovingOrNonDefaultPoseInDefaultTake) {
+    for (const std::string &channel : {
+                 "Default: 1 KeyCount: 2 Key: 0,1,L,46186158000,2,L",
+                 "Default: 1 KeyCount: 1 Key: 0,2,L" }) {
+        const auto text = staticLegacy("", "Takes: { Take: \"Default Take\" { Channel: \"X\" { " + channel + " } } }\n");
+        Assimp::Importer importer;
+        EXPECT_EQ(nullptr, load(importer, text));
+        EXPECT_NE(std::string::npos, std::string(importer.GetErrorString()).find("animation is unsupported"));
+    }
+}
+
 TEST(FBXLegacy, RequiresExplicitStaticImportWhenTakesExist) {
     const auto text = staticLegacy("", "Takes: { Take: \"Animated\" {} }\n");
     Assimp::Importer importer;
